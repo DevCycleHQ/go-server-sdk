@@ -2,6 +2,7 @@ package devcycle
 
 import (
 	"fmt"
+	"net/http"
 	"sync"
 	"testing"
 	"time"
@@ -64,6 +65,52 @@ func (r *recordingConfigReceiver) GetLastModified() string {
 }
 
 const CONFIG_SDK_URL = "https://config-cdn.devcycle.com/config/v2/server/%s.json"
+
+func TestEnvironmentConfigManager_StopsPollingAfterForbidden(t *testing.T) {
+	const interval = 20 * time.Millisecond
+	const sdkKey = "invalid-sdk-key"
+
+	options := *test_options
+	options.DisableRealtimeUpdates = true
+	options.ConfigPollingIntervalMS = interval
+
+	requests := make(chan struct{}, 2)
+	transport := httpmock.NewMockTransport()
+	transport.RegisterResponder(http.MethodGet, fmt.Sprintf(CONFIG_SDK_URL, sdkKey),
+		func(*http.Request) (*http.Response, error) {
+			select {
+			case requests <- struct{}{}:
+			default:
+			}
+			return httpmock.NewStringResponse(http.StatusForbidden, ""), nil
+		})
+
+	cfg := NewConfiguration(&options)
+	cfg.ConfigCDNBasePath = "https://config-cdn.devcycle.com"
+	cfg.HTTPClient = &http.Client{Transport: transport}
+	manager, err := NewEnvironmentConfigManager(sdkKey, &recordingConfigReceiver{}, nil, &options, cfg)
+	require.NoError(t, err)
+	defer manager.Close()
+
+	select {
+	case event := <-manager.InternalClientEvents:
+		require.Equal(t, api.ClientEventType_Error, event.EventType)
+		require.EqualError(t, event.Error, "invalid SDK key. Aborting config polling")
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for the polling error")
+	}
+
+	select {
+	case <-requests:
+	default:
+		t.Fatal("the CDN did not receive the initial polling request")
+	}
+	select {
+	case <-requests:
+		t.Fatal("the CDN received another polling request after returning HTTP 403")
+	case <-time.After(5 * interval):
+	}
+}
 
 func TestEnvironmentConfigManager_fetchConfig_success(t *testing.T) {
 
