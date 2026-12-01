@@ -163,6 +163,8 @@ func (e *EnvironmentConfigManager) StartSSE(url string) error {
 }
 
 func (e *EnvironmentConfigManager) StopPolling() {
+	e.pollingMutex.Lock()
+	defer e.pollingMutex.Unlock()
 	if e.pollingManager != nil {
 		e.pollingManager.stopPolling()
 	}
@@ -183,13 +185,16 @@ func (e *EnvironmentConfigManager) StartPolling(interval time.Duration) {
 
 	e.pollingManager = pollingManager
 	go func() {
+		defer pollingManager.ticker.Stop()
 		for {
 			select {
-			case <-e.context.Done():
+			case <-pollingManager.context.Done():
 				util.Warnf("Stopping config polling.")
-				e.pollingManager.ticker.Stop()
 				return
-			case <-e.pollingManager.ticker.C:
+			case <-pollingManager.ticker.C:
+				if pollingManager.context.Err() != nil {
+					return
+				}
 				err := e.fetchConfig(CONFIG_RETRIES)
 				if err != nil {
 					e.InternalClientEvents <- api.ClientEvent{
