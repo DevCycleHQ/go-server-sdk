@@ -340,7 +340,6 @@ func (c *Client) Variable(userdata User, key string, defaultValue interface{}) (
 		return variable, err
 	}
 
-	// Hook errors are only reported to the error hooks; evaluation errors are returned
 	return variable, err
 }
 
