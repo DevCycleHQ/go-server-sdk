@@ -340,7 +340,7 @@ func (c *Client) Variable(userdata User, key string, defaultValue interface{}) (
 		return variable, err
 	}
 
-	return variable, nil
+	return variable, err
 }
 
 func (c *Client) evaluateVariable(userdata User, key string, variableType string, defaultValue interface{}, convertedDefaultValue interface{}, variable Variable) (Variable, VariableMetadata, error) {
